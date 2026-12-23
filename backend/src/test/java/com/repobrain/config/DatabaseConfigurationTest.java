@@ -1,0 +1,34 @@
+package com.repobrain.config;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest(properties = {
+        "DB_URL=jdbc:postgresql://localhost:5432/test_db",
+        "DB_USERNAME=test-user",
+        "DB_PASSWORD=",
+        "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration"
+})
+class DatabaseConfigurationTest {
+
+    @Autowired
+    private Environment environment;
+
+    @Test
+    void datasourcePropertiesResolveFromDatabaseEnvironmentVariables() {
+        assertThat(environment.getProperty("spring.datasource.url"))
+                .isEqualTo("jdbc:postgresql://localhost:5432/test_db");
+        assertThat(environment.getProperty("spring.datasource.username")).isEqualTo("test-user");
+        assertThat(environment.getProperty("spring.datasource.password")).isEmpty();
+        assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
+        assertThat(environment.getProperty("server.port")).isEqualTo("8081");
+        assertThat(environment.getProperty("management.server.port")).isEqualTo("8082");
+        assertThat(environment.getProperty("management.server.address")).isEqualTo("127.0.0.1");
+        assertThat(environment.getProperty("management.endpoint.health.show-components")).isEqualTo("always");
+        assertThat(environment.getProperty("management.endpoint.health.show-details")).isEqualTo("always");
+    }
+}
