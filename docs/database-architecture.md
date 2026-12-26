@@ -1,0 +1,163 @@
+# RepoBrain database architecture
+
+**Status:** Phase 1.3.1 design proposal. This document describes the intended PostgreSQL model; it does not add JPA entities, tables, migrations, or extensions.
+
+## Design goals
+
+- Use UUID primary keys for all RepoBrain-owned records. Keep GitHub identifiers in separate external-ID columns.
+- Keep repository identity stable across renames by deduplicating on the provider, host, and GitHub repository ID rather than the mutable owner/name.
+- Scope pull request identity to its repository and protect both GitHub's numeric ID and PR number from duplicate ingestion.
+- Preserve review history and make findings traceable to the PR revision reviewed.
+- Keep initial indexing metadata small. Add chunk storage and vector search after chunking and embedding choices are established.
+
+## Entity relationships
+
+```mermaid
+erDiagram
+    REPOSITORY ||--o{ PULL_REQUEST : tracks
+    REPOSITORY ||--o{ REPOSITORY_FILE : indexes
+    PULL_REQUEST ||--o{ CODE_REVIEW : receives
+    CODE_REVIEW ||--o{ REVIEW_FINDING : contains
+
+    REPOSITORY {
+        uuid id PK
+        string provider
+        string host
+        bigint external_repository_id
+        string owner
+        string name
+        string full_name
+        string default_branch
+        string indexing_status
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz last_indexed_at
+    }
+    PULL_REQUEST {
+        uuid id PK
+        uuid repository_id FK
+        bigint external_pull_request_id
+        integer number
+        string state
+        boolean draft
+        string title
+        string head_commit_sha
+        string base_ref
+        string head_ref
+        string author_login
+        timestamptz github_created_at
+        timestamptz github_updated_at
+        timestamptz merged_at
+    }
+    CODE_REVIEW {
+        uuid id PK
+        uuid pull_request_id FK
+        string status
+        string trigger_source
+        string reviewed_commit_sha
+        string model_provider
+        string model_name
+        text summary
+        timestamptz started_at
+        timestamptz completed_at
+        timestamptz created_at
+    }
+    REVIEW_FINDING {
+        uuid id PK
+        uuid code_review_id FK
+        string fingerprint
+        string file_path
+        integer start_line
+        integer end_line
+        string severity
+        string category
+        string title
+        text description
+        text suggested_change
+    }
+    REPOSITORY_FILE {
+        uuid id PK
+        uuid repository_id FK
+        string file_path
+        string blob_sha
+        string indexed_commit_sha
+        string language
+        bigint size_bytes
+        timestamptz indexed_at
+    }
+```
+
+Each relationship is one-to-many. Child rows hold the foreign key; service code should load the relationships it needs instead of relying on broad implicit JPA collection loading. UUIDs are internal identifiers. `external_repository_id` and `external_pull_request_id` are GitHub identifiers and must never be used as RepoBrain primary keys.
+
+## Proposed tables
+
+Use PostgreSQL `UUID` primary keys and `TIMESTAMPTZ` for instants. Use `TEXT` for unbounded descriptions and summaries, and bounded `VARCHAR` for identifiers, names, states, and paths. Generate internal UUIDs in the application. Map Java enums as strings (`EnumType.STRING`); do not use PostgreSQL enum types in the first schema so adding a state can be handled with a normal migration.
+
+### `repositories`
+
+Suggested fields are `id`, `provider`, `host`, `external_repository_id`, `owner`, `name`, `full_name`, `default_branch`, `indexing_status`, `created_at`, `updated_at`, and `last_indexed_at`. `provider` and `host` leave room for another Git hosting service or GitHub Enterprise without conflating external ID namespaces. Normalize `host` to lowercase and store the canonical full name for display and lookup.
+
+Constraints and indexes:
+
+- `UNIQUE (provider, host, external_repository_id)` prevents duplicate ingestion of the same remote repository, including after a rename.
+- Require non-empty `owner`, `name`, and `full_name`; require a non-empty provider and host.
+- Index `(provider, host, lower(full_name))` for case-insensitive name lookup. Do not use the name as the primary duplicate key because it can change.
+- Candidate `indexing_status` values: `NOT_INDEXED`, `QUEUED`, `INDEXING`, `READY`, `FAILED`.
+
+### `pull_requests`
+
+Suggested fields are `id`, `repository_id`, `external_pull_request_id`, `number`, `state`, `draft`, `title`, optional `body`, `author_login`, `base_ref`, `head_ref`, `head_commit_sha`, `github_created_at`, `github_updated_at`, optional `closed_at` and `merged_at`, plus local `created_at` and `updated_at` audit timestamps. `head_commit_sha` identifies the revision that a later review should analyze.
+
+Constraints and indexes:
+
+- `repository_id` is a required foreign key to `repositories`.
+- `UNIQUE (repository_id, external_pull_request_id)` and `UNIQUE (repository_id, number)` provide independent duplicate guards for GitHub's PR ID and repository-scoped PR number.
+- Require `number > 0`; index `(repository_id, state, github_updated_at DESC)` for a repository's recent open/closed PRs.
+- Candidate `state` values: `OPEN`, `CLOSED`, `MERGED`. Keep draft as a separate boolean because draft is an orthogonal PR property.
+
+### `code_reviews`
+
+Suggested fields are `id`, `pull_request_id`, `status`, `trigger_source`, `reviewed_commit_sha`, optional `model_provider` and `model_name`, optional `summary`, `started_at`, `completed_at`, and `created_at`. The reviewed commit prevents a result from being mistaken for a review of a newer PR revision. Model metadata records provenance without storing provider credentials.
+
+Constraints and indexes:
+
+- Require a foreign key to `pull_requests` and a non-empty reviewed commit SHA once a review starts.
+- Check that `completed_at` is null or not earlier than `started_at`.
+- Index `(pull_request_id, created_at DESC)` for review history and `(status, created_at)` for locating queued or failed work.
+- Candidate `status` values: `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`. Candidate `trigger_source` values: `WEBHOOK`, `MANUAL`, `RETRY`.
+
+### `review_findings`
+
+Suggested fields are `id`, `code_review_id`, `fingerprint`, `file_path`, `start_line`, optional `end_line`, `severity`, `category`, `title`, `description`, and optional `suggested_change`. Keep paths relative to the repository root. Do not persist full source snippets here; the repository file and reviewed commit are sufficient context for locating code, and snippets can duplicate sensitive repository content.
+
+Constraints and indexes:
+
+- Require a foreign key to `code_reviews`, a non-empty fingerprint/path/title, `start_line > 0`, and `end_line IS NULL OR end_line >= start_line`.
+- `UNIQUE (code_review_id, fingerprint)` makes finding insertion idempotent within one review while allowing the same issue to appear in another review.
+- Index `(code_review_id, severity)` and `(code_review_id, file_path)` for review result views.
+- Candidate `severity` values: `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Candidate `category` values: `BUG`, `SECURITY`, `PERFORMANCE`, `MAINTAINABILITY`, `STYLE`, `TEST`, `OTHER`.
+- Compute the fingerprint deterministically from normalized finding identity (for example path, range, category, and normalized title) and the reviewed revision. Keep its algorithm versionable in application code.
+
+### `repository_files`
+
+Represent the current indexed file snapshot, not the full Git history. Suggested fields are `id`, `repository_id`, `file_path`, `blob_sha`, `indexed_commit_sha`, optional `language`, `size_bytes`, and `indexed_at`. Store metadata and content identity now; defer source text and chunk records until the indexing design is implemented.
+
+Constraints and indexes:
+
+- Require a foreign key to `repositories`, a normalized repository-relative path, non-negative `size_bytes`, and non-empty blob and commit identifiers when indexed.
+- `UNIQUE (repository_id, file_path)` prevents duplicate current file rows for one repository. A later snapshot-history model can replace this with a commit-scoped key if historical file versions become necessary.
+- The unique key supports path lookup. Add `(repository_id, indexed_commit_sha)` only if measured sync queries need it.
+
+Foreign keys should use restrictive deletion by default so deleting a repository or PR cannot silently erase review history. Define explicit retention/deletion behavior in the service layer before adding destructive operations.
+
+## Future indexing and vector search
+
+When repository indexing is implemented, add a separate `code_chunks` table referencing `repository_files`. A chunk should carry its source commit, ordinal, line range, content hash, and chunk text (or a separately designed content store). Use a unique key such as `(repository_file_id, indexed_commit_sha, ordinal)` for idempotent re-indexing.
+
+Add pgvector only when the embedding model and vector dimension are chosen. Store embeddings on chunks or in a one-to-one chunk embedding table, record the model/version with each embedding, and use a matching `vector(N)` dimension. Select HNSW or IVFFlat after measuring corpus size and retrieval needs. Manage the pgvector extension and schema through explicit migrations; do not let Hibernate create or alter vector schema.
+
+## Persistence and migration approach
+
+The current application uses Spring Data JPA and `spring.jpa.hibernate.ddl-auto=validate`. Keep that setting: Hibernate should validate a schema created by versioned migrations, not create or update production tables. Before entities are implemented, choose and add one migration tool, then create the schema and constraints there. Add indexes and uniqueness constraints in SQL migrations so their behavior remains visible and reviewable.
+
+Map database constraints to service-level validation for useful API errors, but keep database constraints as the final concurrency-safe guard. Repositories should expose focused queries for external identity and review history; services should coordinate GitHub ingestion, review state transitions, and finding writes. Controllers should continue to use DTOs rather than expose persistence entities.
