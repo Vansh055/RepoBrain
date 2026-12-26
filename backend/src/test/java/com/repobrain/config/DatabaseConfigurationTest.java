@@ -2,7 +2,10 @@ package com.repobrain.config;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.flyway.autoconfigure.FlywayProperties;
 import org.springframework.core.env.Environment;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +28,12 @@ class DatabaseConfigurationTest {
         assertThat(environment.getProperty("spring.datasource.username")).isEqualTo("test-user");
         assertThat(environment.getProperty("spring.datasource.password")).isEmpty();
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
+        assertThat(environment.getProperty("spring.flyway.locations")).isEqualTo("classpath:db/migration");
+        FlywayProperties flywayProperties = Binder.get(environment)
+                .bind("spring.flyway", Bindable.of(FlywayProperties.class))
+                .orElseThrow(() -> new AssertionError("Flyway properties should bind from application configuration"));
+        assertThat(flywayProperties.isEnabled()).isTrue();
+        assertThat(flywayProperties.getLocations()).containsExactly("classpath:db/migration");
         assertThat(environment.getProperty("server.port")).isEqualTo("8081");
         assertThat(environment.getProperty("management.server.port")).isEqualTo("8082");
         assertThat(environment.getProperty("management.server.address")).isEqualTo("127.0.0.1");

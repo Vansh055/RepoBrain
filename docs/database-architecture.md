@@ -91,7 +91,7 @@ Each relationship is one-to-many. Child rows hold the foreign key; service code 
 
 ## Proposed tables
 
-Use PostgreSQL `UUID` primary keys and `TIMESTAMPTZ` for instants. Use `TEXT` for unbounded descriptions and summaries, and bounded `VARCHAR` for identifiers, names, states, and paths. Generate internal UUIDs in the application. Map Java enums as strings (`EnumType.STRING`); do not use PostgreSQL enum types in the first schema so adding a state can be handled with a normal migration.
+Use PostgreSQL native `UUID` primary keys and `TIMESTAMPTZ` for instants. Entity identifiers should use Java `UUID` and Hibernate's standard UUID generation through JPA `@GeneratedValue(strategy = GenerationType.UUID)`; do not add a custom generator. Keep GitHub numeric identifiers in separate `BIGINT` external-ID columns. Use `TEXT` for unbounded descriptions and summaries, and bounded `VARCHAR` for identifiers, names, states, and paths. Map Java enums as strings (`EnumType.STRING`); do not use PostgreSQL enum types in the first schema so adding a state can be handled with a normal migration.
 
 ### `repositories`
 
@@ -158,6 +158,8 @@ Add pgvector only when the embedding model and vector dimension are chosen. Stor
 
 ## Persistence and migration approach
 
-The current application uses Spring Data JPA and `spring.jpa.hibernate.ddl-auto=validate`. Keep that setting: Hibernate should validate a schema created by versioned migrations, not create or update production tables. Before entities are implemented, choose and add one migration tool, then create the schema and constraints there. Add indexes and uniqueness constraints in SQL migrations so their behavior remains visible and reviewable.
+The application uses Spring Data JPA and Flyway. Put versioned SQL migrations under `backend/src/main/resources/db/migration`, the classpath location configured by `spring.flyway.locations`. Name files `V<version>__<description>.sql`, for example `V1__create_repositories.sql` and `V2__create_pull_requests.sql`; use increasing versions and an underscore between the version and description. Add each table, constraint, and index alongside the first entity that needs it. Do not add a no-op migration or placeholder business table before that milestone.
+
+Spring Boot runs Flyway migrations before creating the JPA `EntityManagerFactory`. Keep `spring.jpa.hibernate.ddl-auto=validate`: after Flyway has applied available migrations, Hibernate checks that mapped entities match the resulting schema. Hibernate must not create or update schema objects. Treat applied migration files as immutable; make later schema changes in a new migration. Configure indexes and uniqueness constraints in SQL migrations so their behavior remains visible and reviewable.
 
 Map database constraints to service-level validation for useful API errors, but keep database constraints as the final concurrency-safe guard. Repositories should expose focused queries for external identity and review history; services should coordinate GitHub ingestion, review state transitions, and finding writes. Controllers should continue to use DTOs rather than expose persistence entities.
