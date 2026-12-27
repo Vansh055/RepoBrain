@@ -117,6 +117,17 @@ class GitHubRepositoryClientTest {
     }
 
     @Test
+    void recognizesSecondaryRateLimitFromRetryAfterHeader() {
+        server.expect(requestTo("https://api.github.com/repos/acme/widget"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).header("Retry-After", "7"));
+
+        assertThatThrownBy(() -> client.getRepository("acme", "widget"))
+                .isInstanceOfSatisfying(GitHubRateLimitException.class, exception ->
+                        assertThat(exception.getRetryAfter().toSeconds()).isEqualTo(7));
+        server.verify();
+    }
+
+    @Test
     void mapsTransportFailureToSafeUnavailableException() {
         server.expect(requestTo("https://api.github.com/repos/acme/widget"))
                 .andRespond(request -> {

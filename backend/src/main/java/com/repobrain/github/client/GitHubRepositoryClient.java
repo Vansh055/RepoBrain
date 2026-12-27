@@ -41,8 +41,9 @@ public class GitHubRepositoryClient {
                         if (status == 404) {
                             throw new GitHubRepositoryUnavailableException();
                         }
-                        if (status == 429 || (status == 403
-                                && "0".equals(response.getHeaders().getFirst("X-RateLimit-Remaining")))) {
+                        if (status == 429 || (status == 403 && ("0".equals(
+                                response.getHeaders().getFirst("X-RateLimit-Remaining"))
+                                || response.getHeaders().containsHeader("Retry-After")))) {
                             throw new GitHubRateLimitException(status, retryAfter(response));
                         }
                         if (status >= 500) {
