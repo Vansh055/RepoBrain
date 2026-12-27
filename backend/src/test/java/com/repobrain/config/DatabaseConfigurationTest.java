@@ -56,5 +56,10 @@ class DatabaseConfigurationTest {
         assertThat(environment.getProperty("management.server.address")).isEqualTo("127.0.0.1");
         assertThat(environment.getProperty("management.endpoint.health.show-components")).isEqualTo("always");
         assertThat(environment.getProperty("management.endpoint.health.show-details")).isEqualTo("always");
+        assertThat(environment.getProperty("spring.ai.openai.base-url"))
+                .isEqualTo("https://api.groq.com/openai/v1");
+        assertThat(environment.getProperty("spring.ai.openai.chat.model"))
+                .isEqualTo("llama-3.3-70b-versatile");
+        assertThat(environment.getProperty("spring.ai.openai.api-key")).isEmpty();
     }
 }
