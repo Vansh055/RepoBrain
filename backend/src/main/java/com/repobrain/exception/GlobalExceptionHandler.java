@@ -1,6 +1,12 @@
 package com.repobrain.exception;
 
 import com.repobrain.dto.ApiErrorResponse;
+import com.repobrain.github.exception.GitHubApiException;
+import com.repobrain.github.exception.GitHubPrivateRepositoryUnsupportedException;
+import com.repobrain.github.exception.GitHubRateLimitException;
+import com.repobrain.github.exception.GitHubRepositoryUnavailableException;
+import com.repobrain.github.exception.GitHubUnavailableException;
+import com.repobrain.github.url.InvalidGitHubRepositoryUrlException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -35,6 +41,50 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleDataConflict(HttpServletRequest request) {
         return error(HttpStatus.CONFLICT, "Repository data conflicts with an existing record.", request, Map.of());
+    }
+
+    @ExceptionHandler(InvalidGitHubRepositoryUrlException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidGitHubUrl(
+            InvalidGitHubRepositoryUrlException exception, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, exception.getMessage(), request, Map.of());
+    }
+
+    @ExceptionHandler(GitHubPrivateRepositoryUnsupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleUnsupportedPrivateRepository(
+            GitHubPrivateRepositoryUnsupportedException exception, HttpServletRequest request) {
+        return error(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), request, Map.of());
+    }
+
+    @ExceptionHandler(GitHubRepositoryUnavailableException.class)
+    public ResponseEntity<ApiErrorResponse> handleGitHubRepositoryUnavailable(
+            GitHubRepositoryUnavailableException exception, HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, exception.getMessage(), request, Map.of());
+    }
+
+    @ExceptionHandler(GitHubRateLimitException.class)
+    public ResponseEntity<ApiErrorResponse> handleGitHubRateLimit(
+            GitHubRateLimitException exception, HttpServletRequest request) {
+        ResponseEntity<ApiErrorResponse> response = error(HttpStatus.TOO_MANY_REQUESTS,
+                exception.getMessage(), request, Map.of());
+        if (exception.getRetryAfter().isZero()) {
+            return response;
+        }
+        long retryAfterSeconds = Math.max(1, exception.getRetryAfter().toSeconds());
+        return ResponseEntity.status(response.getStatusCode())
+                .header("Retry-After", Long.toString(retryAfterSeconds))
+                .body(response.getBody());
+    }
+
+    @ExceptionHandler(GitHubUnavailableException.class)
+    public ResponseEntity<ApiErrorResponse> handleGitHubUnavailable(
+            GitHubUnavailableException exception, HttpServletRequest request) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage(), request, Map.of());
+    }
+
+    @ExceptionHandler(GitHubApiException.class)
+    public ResponseEntity<ApiErrorResponse> handleGitHubApiFailure(
+            GitHubApiException exception, HttpServletRequest request) {
+        return error(HttpStatus.BAD_GATEWAY, "GitHub returned an unsuccessful response.", request, Map.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

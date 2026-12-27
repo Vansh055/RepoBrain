@@ -3,6 +3,8 @@ package com.repobrain.controller;
 import com.repobrain.dto.CreateRepositoryRequest;
 import com.repobrain.dto.RepositoryResponse;
 import com.repobrain.dto.UpdateRepositoryRequest;
+import com.repobrain.github.dto.ImportGitHubRepositoryRequest;
+import com.repobrain.github.service.GitHubRepositoryIntegrationService;
 import com.repobrain.service.RepositoryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -31,9 +33,29 @@ import java.util.UUID;
 public class RepositoryController {
 
     private final RepositoryService repositoryService;
+    private final GitHubRepositoryIntegrationService gitHubRepositoryIntegrationService;
 
-    public RepositoryController(RepositoryService repositoryService) {
+    public RepositoryController(
+            RepositoryService repositoryService,
+            GitHubRepositoryIntegrationService gitHubRepositoryIntegrationService) {
         this.repositoryService = repositoryService;
+        this.gitHubRepositoryIntegrationService = gitHubRepositoryIntegrationService;
+    }
+
+    @PostMapping("/import")
+    public ResponseEntity<RepositoryResponse> importFromGitHub(
+            @Valid @RequestBody ImportGitHubRepositoryRequest request) {
+        RepositoryResponse response = gitHubRepositoryIntegrationService.importRepository(request);
+        URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/api/v1/repositories/{id}")
+                .buildAndExpand(response.id())
+                .toUri();
+        return ResponseEntity.created(location).body(response);
+    }
+
+    @PostMapping("/{id}/sync")
+    public ResponseEntity<RepositoryResponse> synchronize(@PathVariable UUID id) {
+        return ResponseEntity.ok(gitHubRepositoryIntegrationService.synchronize(id));
     }
 
     @PostMapping

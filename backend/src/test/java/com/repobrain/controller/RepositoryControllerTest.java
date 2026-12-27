@@ -7,6 +7,13 @@ import com.repobrain.entity.RepositoryVisibility;
 import com.repobrain.exception.DuplicateRepositoryException;
 import com.repobrain.exception.GlobalExceptionHandler;
 import com.repobrain.exception.RepositoryNotFoundException;
+import com.repobrain.github.dto.ImportGitHubRepositoryRequest;
+import com.repobrain.github.exception.GitHubRateLimitException;
+import com.repobrain.github.exception.GitHubPrivateRepositoryUnsupportedException;
+import com.repobrain.github.exception.GitHubRepositoryUnavailableException;
+import com.repobrain.github.exception.GitHubUnavailableException;
+import com.repobrain.github.url.InvalidGitHubRepositoryUrlException;
+import com.repobrain.github.service.GitHubRepositoryIntegrationService;
 import com.repobrain.service.RepositoryService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -37,11 +45,14 @@ class RepositoryControllerTest {
     private static final LocalValidatorFactoryBean VALIDATOR = createValidator();
 
     private final RepositoryService repositoryService = mock(RepositoryService.class);
+    private final GitHubRepositoryIntegrationService gitHubRepositoryIntegrationService =
+            mock(GitHubRepositoryIntegrationService.class);
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new RepositoryController(repositoryService))
+        mockMvc = MockMvcBuilders.standaloneSetup(
+                        new RepositoryController(repositoryService, gitHubRepositoryIntegrationService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setValidator(VALIDATOR)
                 .build();
@@ -133,6 +144,83 @@ class RepositoryControllerTest {
         mockMvc.perform(delete("/api/v1/repositories/" + REPOSITORY_ID))
                 .andExpect(status().isNoContent());
         org.mockito.Mockito.verify(repositoryService).delete(eq(REPOSITORY_ID));
+    }
+
+    @Test
+    void importsRepositoryAndReturnsCreatedLocation() throws Exception {
+        when(gitHubRepositoryIntegrationService.importRepository(any(ImportGitHubRepositoryRequest.class)))
+                .thenReturn(repositoryResponse());
+
+        mockMvc.perform(post("/api/v1/repositories/import")
+                        .contentType("application/json")
+                        .content("""
+                                {"repositoryUrl":"https://github.com/acme/widget"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fullName").value("acme/widget"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Location", "http://localhost/api/v1/repositories/" + REPOSITORY_ID));
+    }
+
+    @Test
+    void mapsInvalidGitHubUrlToBadRequest() throws Exception {
+        when(gitHubRepositoryIntegrationService.importRepository(any(ImportGitHubRepositoryRequest.class)))
+                .thenThrow(new InvalidGitHubRepositoryUrlException());
+
+        mockMvc.perform(post("/api/v1/repositories/import")
+                        .contentType("application/json")
+                        .content("""
+                                {"repositoryUrl":"https://github.com.attacker.test/acme/widget"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Provide an HTTPS URL for a repository hosted on github.com."));
+    }
+
+    @Test
+    void mapsGitHubRateLimitTo429AndRetryAfterHeader() throws Exception {
+        when(gitHubRepositoryIntegrationService.synchronize(REPOSITORY_ID))
+                .thenThrow(new GitHubRateLimitException(403, Duration.ofSeconds(42)));
+
+        mockMvc.perform(post("/api/v1/repositories/" + REPOSITORY_ID + "/sync"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Retry-After", "42"))
+                .andExpect(jsonPath("$.message").value("GitHub API rate limit exceeded. Please retry later."));
+    }
+
+    @Test
+    void mapsGitHubUnavailableToServiceUnavailable() throws Exception {
+        when(gitHubRepositoryIntegrationService.synchronize(REPOSITORY_ID))
+                .thenThrow(new GitHubUnavailableException());
+
+        mockMvc.perform(post("/api/v1/repositories/" + REPOSITORY_ID + "/sync"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("GitHub is temporarily unavailable. Please retry later."));
+    }
+
+    @Test
+    void mapsMissingRemoteRepositoryToNotFound() throws Exception {
+        when(gitHubRepositoryIntegrationService.synchronize(REPOSITORY_ID))
+                .thenThrow(new GitHubRepositoryUnavailableException());
+
+        mockMvc.perform(post("/api/v1/repositories/" + REPOSITORY_ID + "/sync"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("GitHub repository was not found or is unavailable."));
+    }
+
+    @Test
+    void rejectsPrivateRepositoryWithUnprocessableEntity() throws Exception {
+        when(gitHubRepositoryIntegrationService.importRepository(any(ImportGitHubRepositoryRequest.class)))
+                .thenThrow(new GitHubPrivateRepositoryUnsupportedException());
+
+        mockMvc.perform(post("/api/v1/repositories/import")
+                        .contentType("application/json")
+                        .content("""
+                                {"repositoryUrl":"https://github.com/acme/private-widget"}
+                                """))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value("Only public GitHub repositories are supported."));
     }
 
     private RepositoryResponse repositoryResponse() {
