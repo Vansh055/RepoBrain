@@ -1,5 +1,8 @@
 package com.repobrain.controller;
 
+import com.repobrain.analysis.discovery.InvalidAnalysisSourcePathException;
+import com.repobrain.analysis.model.RepositoryAnalysisResult;
+import com.repobrain.analysis.service.RepositoryAnalysisService;
 import com.repobrain.entity.Repository;
 import com.repobrain.entity.RepositoryProvider;
 import com.repobrain.repository.RepositoryJpaRepository;
@@ -12,9 +15,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -36,6 +45,9 @@ class RepositoryApiIntegrationTest {
 
     @MockitoBean
     private RepositoryJpaRepository repository;
+
+    @MockitoBean
+    private RepositoryAnalysisService analysisService;
 
     @BeforeEach
     void setUp() {
@@ -78,5 +90,45 @@ class RepositoryApiIntegrationTest {
         mockMvc.perform(get("/api/v1/repositories/00000000-0000-0000-0000-000000000001"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("Not Found"));
+    }
+
+    @Test
+    void applicationCanStartAndRetrieveRepositoryAnalysis() throws Exception {
+        UUID repositoryId = UUID.randomUUID();
+        UUID analysisId = UUID.randomUUID();
+        RepositoryAnalysisResult result = new RepositoryAnalysisResult(analysisId, repositoryId, Instant.now(),
+                "checkout", 1, 0, 0, 0, Map.of(), List.of(), List.of(), List.of());
+        when(analysisService.analyze(eq(repositoryId), eq("checkout"))).thenReturn(result);
+        when(analysisService.get(analysisId)).thenReturn(result);
+
+        mockMvc.perform(post("/api/v1/repositories/{id}/analysis", repositoryId)
+                        .contentType("application/json")
+                        .content("{\"sourcePath\":\"checkout\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.analysisId").value(analysisId.toString()))
+                .andExpect(jsonPath("$.repositoryId").value(repositoryId.toString()))
+                .andExpect(jsonPath("$.sourcePath").value("checkout"));
+
+        mockMvc.perform(get("/api/v1/repository-analyses/{id}", analysisId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.analysisId").value(analysisId.toString()));
+    }
+
+    @Test
+    void applicationValidatesAnalysisRequestsAndReportsUnsafePaths() throws Exception {
+        UUID repositoryId = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/repositories/{id}/analysis", repositoryId)
+                        .contentType("application/json")
+                        .content("{\"sourcePath\":\" \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.sourcePath").exists());
+
+        doThrow(new InvalidAnalysisSourcePathException())
+                .when(analysisService).analyze(eq(repositoryId), eq("../outside"));
+        mockMvc.perform(post("/api/v1/repositories/{id}/analysis", repositoryId)
+                        .contentType("application/json")
+                        .content("{\"sourcePath\":\"../outside\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 }

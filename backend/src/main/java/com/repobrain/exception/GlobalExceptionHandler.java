@@ -1,5 +1,8 @@
 package com.repobrain.exception;
 
+import com.repobrain.analysis.discovery.AnalysisSourceNotFoundException;
+import com.repobrain.analysis.discovery.InvalidAnalysisSourcePathException;
+import com.repobrain.analysis.service.RepositoryAnalysisNotFoundException;
 import com.repobrain.dto.ApiErrorResponse;
 import com.repobrain.github.exception.GitHubApiException;
 import com.repobrain.github.exception.GitHubPrivateRepositoryUnsupportedException;
@@ -30,6 +33,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleNotFound(
             RepositoryNotFoundException exception, HttpServletRequest request) {
         return error(HttpStatus.NOT_FOUND, exception.getMessage(), request, Map.of());
+    }
+
+    @ExceptionHandler({AnalysisSourceNotFoundException.class, RepositoryAnalysisNotFoundException.class})
+    public ResponseEntity<ApiErrorResponse> handleAnalysisNotFound(
+            RuntimeException exception, HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, exception.getMessage(), request, Map.of());
+    }
+
+    @ExceptionHandler(InvalidAnalysisSourcePathException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidAnalysisSourcePath(
+            InvalidAnalysisSourcePathException exception, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, exception.getMessage(), request, Map.of());
     }
 
     @ExceptionHandler(DuplicateRepositoryException.class)
