@@ -15,6 +15,8 @@
 ```mermaid
 erDiagram
     REPOSITORY ||--o{ PULL_REQUEST : tracks
+    PULL_REQUEST ||--o{ PULL_REQUEST_FILE : changes
+    PULL_REQUEST ||--o{ PULL_REQUEST_COMMIT : includes
     REPOSITORY ||--o{ REPOSITORY_FILE : indexes
     PULL_REQUEST ||--o{ CODE_REVIEW : receives
     CODE_REVIEW ||--o{ REVIEW_FINDING : contains
@@ -48,6 +50,28 @@ erDiagram
         timestamptz github_created_at
         timestamptz github_updated_at
         timestamptz merged_at
+    }
+    PULL_REQUEST_FILE {
+        uuid id PK
+        uuid pull_request_id FK
+        string filename
+        string previous_filename
+        string file_status
+        integer additions
+        integer deletions
+        integer changes
+        string blob_sha
+        text patch
+        boolean patch_truncated
+    }
+    PULL_REQUEST_COMMIT {
+        uuid id PK
+        uuid pull_request_id FK
+        string commit_sha
+        string author_login
+        text message
+        timestamptz committed_at
+        string html_url
     }
     CODE_REVIEW {
         uuid id PK
@@ -116,6 +140,14 @@ Constraints and indexes:
 - Require `number > 0`; index `(repository_id, state, github_updated_at DESC)` for a repository's recent open/closed PRs.
 - Candidate `state` values: `OPEN`, `CLOSED`, `MERGED`. Keep draft as a separate boolean because draft is an orthogonal PR property.
 
+### `pull_request_files` and `pull_request_commits`
+
+Store the current GitHub detail snapshot in child rows so file metadata and commit metadata can be queried without loading a large JSON document. `pull_request_files` contains `filename`, optional `previous_filename`, GitHub file status, additions, deletions, changes, optional blob SHA, optional patch, and `patch_truncated`. A missing patch is valid for binary or otherwise unavailable diffs. When RepoBrain omits an oversized patch, set `patch_truncated` so clients can distinguish that case. Enforce `UNIQUE (pull_request_id, filename)` and non-negative change counts.
+
+`pull_request_commits` contains the GitHub commit SHA, optional GitHub author login, commit message, optional authored commit time, and GitHub HTML URL. Enforce `UNIQUE (pull_request_id, commit_sha)`. These are current snapshots refreshed with a PR; they are not a separate repository-wide commit history. Both child tables reference `pull_requests` and may cascade when an individual PR is removed. Repository deletion remains restricted through the PR foreign key.
+
+For bounded REST requests, PR metadata sync reads at most 500 entries per request. Individual detail sync reads at most 3,000 changed files, 250 commits, and 2 MiB of patch text (with a 100,000-character per-file patch ceiling). Persist `files_truncated` and `commits_truncated` on the PR when a snapshot is capped or patch content is omitted. A missing GitHub patch with `patch_truncated = false` means GitHub did not provide a patch.
+
 ### `code_reviews`
 
 Suggested fields are `id`, `pull_request_id`, `status`, `trigger_source`, `reviewed_commit_sha`, optional `model_provider` and `model_name`, optional `summary`, `started_at`, `completed_at`, and `created_at`. The reviewed commit prevents a result from being mistaken for a review of a newer PR revision. Model metadata records provenance without storing provider credentials.
@@ -161,6 +193,6 @@ Add pgvector only when the embedding model and vector dimension are chosen. Stor
 
 The application uses Spring Data JPA and Flyway. Versioned SQL migrations live under `backend/src/main/resources/db/migration`, the classpath location configured by `spring.flyway.locations`. `V1__create_repositories.sql` creates the repository table. Name later files `V<version>__<description>.sql`, for example `V2__create_pull_requests.sql`; use increasing versions and an underscore between the version and description. Add each table, constraint, and index alongside the first entity that needs it. Do not add a no-op migration or placeholder business table.
 
-Spring Boot runs Flyway migrations before creating the JPA `EntityManagerFactory`. Keep `spring.jpa.hibernate.ddl-auto=validate`: after Flyway has applied available migrations, Hibernate checks that mapped entities match the resulting schema. Hibernate must not create or update schema objects. Treat applied migration files as immutable; make later schema changes in a new migration. Configure indexes and uniqueness constraints in SQL migrations so their behavior remains visible and reviewable.
+Spring Boot runs Flyway migrations before creating the JPA `EntityManagerFactory`. Keep `spring.jpa.hibernate.ddl-auto=validate`: after Flyway has applied available migrations, Hibernate checks that mapped entities match the resulting schema. Hibernate must not create or update schema objects. Treat applied migration files as immutable; make later schema changes in a new migration. Current persistence migrations are `V1__create_repositories.sql`, `V2__create_pull_requests.sql`, `V3__create_pull_request_details.sql`, and `V4__track_pull_request_detail_limits.sql`. Configure indexes and uniqueness constraints in SQL migrations so their behavior remains visible and reviewable.
 
 Map database constraints to service-level validation for useful API errors, but keep database constraints as the final concurrency-safe guard. Repositories should expose focused queries for external identity and review history; services should coordinate GitHub ingestion, review state transitions, and finding writes. Controllers should continue to use DTOs rather than expose persistence entities.

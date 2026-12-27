@@ -108,3 +108,28 @@ POST /api/v1/repositories/6e68fcd0-07e2-4ca6-a722-89ec23e3b523/sync
 ```
 
 GitHub errors use the same error response structure. Invalid URLs return `400`, inaccessible or missing remote repositories return `404`, private repositories return `422`, rate limits return `429` with a `Retry-After` header when GitHub provides a retry time, upstream API errors return `502`, and GitHub timeouts or server outages return `503`. Error responses do not include GitHub response bodies or token data.
+
+## Pull request management API
+
+Pull requests are stored with an internal UUID and separate GitHub pull request ID and number, scoped to the imported RepoBrain repository. The `pull_requests` table uses Flyway `V2`; changed-file and commit snapshots use `V3`; detail cap flags use `V4`. Hibernate continues to use `ddl-auto=validate`.
+
+| Method | Path | Description | Success |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/repositories/{repositoryId}/pull-requests?page=0&size=20&state=OPEN` | List stored PR metadata, optionally filtered by `OPEN`, `CLOSED`, or `MERGED` | `200 OK` |
+| `POST` | `/api/v1/repositories/{repositoryId}/pull-requests/import` | Import one PR by its GitHub number, including file and commit snapshots | `201 Created` with a `Location` header |
+| `POST` | `/api/v1/repositories/{repositoryId}/pull-requests/sync` | Synchronize repository PR metadata from GitHub | `200 OK` with processed count and cap indicator |
+| `GET` | `/api/v1/pull-requests/{id}` | Retrieve stored PR metadata, changed files, patches and commits | `200 OK` |
+| `POST` | `/api/v1/pull-requests/{id}/sync` | Refresh PR metadata, changed files and commits | `200 OK` |
+
+Import a PR using its number within the registered repository:
+
+```http
+POST /api/v1/repositories/6e68fcd0-07e2-4ca6-a722-89ec23e3b523/pull-requests/import
+Content-Type: application/json
+
+{"number":42}
+```
+
+Repository sync fetches at most 500 PR records per request and updates metadata idempotently using the GitHub ID and repository-scoped PR number. Use the individual PR sync endpoint to refresh its changed-file and commit snapshot. Those endpoints fetch at most 3,000 files, 250 commits, and 2 MiB of patch text; patches over 100,000 characters are omitted. A missing patch is valid, and `patchTruncated` indicates when RepoBrain omitted an oversized patch. The response includes `filesTruncated` and `commitsTruncated` when the corresponding snapshot hit a configured cap.
+
+GitHub pagination is explicit and bounded. Rate limits and transient upstream failures use the existing GitHub error responses. Only public GitHub repositories are supported by this module; private and internal repositories return `422`. Duplicate imports update the existing repository-scoped PR instead of creating another record. Invalid PR numbers return `400`, unknown local PR UUIDs return `404`, and conflicting GitHub identities return `409`.

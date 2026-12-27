@@ -137,6 +137,36 @@ class PullRequestServiceTest {
                 .isInstanceOf(com.repobrain.github.exception.GitHubPrivateRepositoryUnsupportedException.class);
     }
 
+    @Test
+    void fetchesChangedFilesAndCommitsAcrossPages() {
+        PullRequest pullRequest = new GitHubPullRequestMapper().create(repository, response(9001, 42, "open", null));
+        ReflectionTestUtils.setField(pullRequest, "id", pullRequestId);
+        when(pullRequests.findById(pullRequestId)).thenReturn(Optional.of(pullRequest));
+        when(pullRequests.save(any(PullRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(gitHub.getPullRequest("acme", "widget", 42)).thenReturn(response(9001, 42, "open", null));
+        List<GitHubPullRequestFileResponse> firstFilePage = java.util.stream.IntStream.range(0, 100)
+                .mapToObj(index -> new GitHubPullRequestFileResponse("blob" + index,
+                        "src/File" + index + ".java", "modified", 1, 0, 1, null, null))
+                .toList();
+        when(gitHub.listChangedFiles("acme", "widget", 42, 1, 100)).thenReturn(firstFilePage);
+        when(gitHub.listChangedFiles("acme", "widget", 42, 2, 100)).thenReturn(List.of(
+                new GitHubPullRequestFileResponse("blob-last", "src/Last.java", "added", 2, 0, 2, null, null)));
+        List<GitHubPullRequestCommitResponse> firstCommitPage = java.util.stream.IntStream.range(0, 100)
+                .mapToObj(index -> new GitHubPullRequestCommitResponse("commit" + index,
+                        new GitHubPullRequestUserResponse("dev"),
+                        new GitHubCommitMetadataResponse("Commit " + index, null), null))
+                .toList();
+        when(gitHub.listCommits("acme", "widget", 42, 1, 100)).thenReturn(firstCommitPage);
+        when(gitHub.listCommits("acme", "widget", 42, 2, 100)).thenReturn(List.of(
+                new GitHubPullRequestCommitResponse("commit-last", new GitHubPullRequestUserResponse("dev"),
+                        new GitHubCommitMetadataResponse("Last commit", null), null)));
+
+        service.synchronize(pullRequestId);
+
+        verify(gitHub).listChangedFiles("acme", "widget", 42, 2, 100);
+        verify(gitHub).listCommits("acme", "widget", 42, 2, 100);
+    }
+
     private GitHubPullRequestResponse response(long id, int number, String state, Instant mergedAt) {
         Instant now = Instant.parse("2025-01-02T03:04:05Z");
         return new GitHubPullRequestResponse(id, number, state, false, "Title", "Body",
