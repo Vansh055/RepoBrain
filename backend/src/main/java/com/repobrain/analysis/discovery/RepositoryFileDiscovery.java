@@ -111,7 +111,7 @@ public class RepositoryFileDiscovery {
                     return FileVisitResult.TERMINATE;
                 }
                 String relative = relative(root, file);
-                files.add(new DiscoveredSourceFile(relative, file, attributes.size()));
+                files.add(new DiscoveredSourceFile(relative, file, root, attributes.size()));
                 DirectoryCounts parent = directoryCounts.get(relativeParent(relative));
                 if (parent != null) {
                     parent.files++;
