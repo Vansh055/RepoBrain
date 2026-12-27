@@ -1,6 +1,6 @@
 # RepoBrain database architecture
 
-**Status:** Phase 2 implementation reference. The repository table and JPA model are implemented; the remaining domain tables are still design-only.
+**Status:** Implemented foundation for repositories, pull requests, pull request details, code reviews, and review findings. Repository-file indexing remains design-only.
 
 ## Design goals
 
@@ -165,7 +165,7 @@ Suggested fields are `id`, `code_review_id`, `fingerprint`, `file_path`, `start_
 
 Constraints and indexes:
 
-- Require a foreign key to `code_reviews`, a non-empty fingerprint/path/title, `start_line > 0`, and `end_line IS NULL OR end_line >= start_line`.
+- Require a foreign key to `code_reviews` and non-empty fingerprint/path/title. A finding may omit its line range when a patch does not provide a safe location; when present, `start_line > 0` and `end_line IS NULL OR end_line >= start_line`.
 - `UNIQUE (code_review_id, fingerprint)` makes finding insertion idempotent within one review while allowing the same issue to appear in another review.
 - Index `(code_review_id, severity)` and `(code_review_id, file_path)` for review result views.
 - Candidate `severity` values: `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`. Candidate `category` values: `BUG`, `SECURITY`, `PERFORMANCE`, `MAINTAINABILITY`, `STYLE`, `TEST`, `OTHER`.
@@ -193,6 +193,6 @@ Add pgvector only when the embedding model and vector dimension are chosen. Stor
 
 The application uses Spring Data JPA and Flyway. Versioned SQL migrations live under `backend/src/main/resources/db/migration`, the classpath location configured by `spring.flyway.locations`. `V1__create_repositories.sql` creates the repository table. Name later files `V<version>__<description>.sql`, for example `V2__create_pull_requests.sql`; use increasing versions and an underscore between the version and description. Add each table, constraint, and index alongside the first entity that needs it. Do not add a no-op migration or placeholder business table.
 
-Spring Boot runs Flyway migrations before creating the JPA `EntityManagerFactory`. Keep `spring.jpa.hibernate.ddl-auto=validate`: after Flyway has applied available migrations, Hibernate checks that mapped entities match the resulting schema. Hibernate must not create or update schema objects. Treat applied migration files as immutable; make later schema changes in a new migration. Current persistence migrations are `V1__create_repositories.sql`, `V2__create_pull_requests.sql`, `V3__create_pull_request_details.sql`, and `V4__track_pull_request_detail_limits.sql`. Configure indexes and uniqueness constraints in SQL migrations so their behavior remains visible and reviewable.
+Spring Boot runs Flyway migrations before creating the JPA `EntityManagerFactory`. Keep `spring.jpa.hibernate.ddl-auto=validate`: after Flyway has applied available migrations, Hibernate checks that mapped entities match the resulting schema. Hibernate must not create or update schema objects. Treat applied migration files as immutable; make later schema changes in a new migration. Current persistence migrations are `V1__create_repositories.sql`, `V2__create_pull_requests.sql`, `V3__create_pull_request_details.sql`, `V4__track_pull_request_detail_limits.sql`, and `V5__create_code_reviews.sql`. The code review migration creates review history and findings, including a partial unique index that prevents concurrent reviews of the same PR revision. Configure indexes and uniqueness constraints in SQL migrations so their behavior remains visible and reviewable.
 
 Map database constraints to service-level validation for useful API errors, but keep database constraints as the final concurrency-safe guard. Repositories should expose focused queries for external identity and review history; services should coordinate GitHub ingestion, review state transitions, and finding writes. Controllers should continue to use DTOs rather than expose persistence entities.
