@@ -7,6 +7,8 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.flyway.autoconfigure.FlywayProperties;
 import org.springframework.core.env.Environment;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import com.repobrain.repository.RepositoryJpaRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,6 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration"
 })
 class DatabaseConfigurationTest {
+
+    @MockitoBean
+    private RepositoryJpaRepository repositoryJpaRepository;
 
     @Autowired
     private Environment environment;
