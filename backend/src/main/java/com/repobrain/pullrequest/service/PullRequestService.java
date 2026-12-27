@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -194,7 +195,8 @@ public class PullRequestService {
                     truncated = true;
                     continue;
                 }
-                String status = validFileStatus(remote.status()) ? remote.status().toLowerCase() : "unknown";
+                String normalizedStatus = remote.status() == null ? "" : remote.status().toLowerCase(Locale.ROOT);
+                String status = validFileStatus(normalizedStatus) ? normalizedStatus : "unknown";
                 String patch = remote.patch();
                 boolean patchTruncated = false;
                 if (patch != null && (patch.length() > MAX_PATCH_CHARS_PER_FILE
@@ -246,7 +248,8 @@ public class PullRequestService {
                     authorLogin = null;
                 }
                 String htmlUrl = remote.htmlUrl() == null || remote.htmlUrl().isBlank()
-                        ? repository.getRepositoryUrl() + "/commit/" + remote.sha() : remote.htmlUrl();
+                        ? "https://github.com/" + repository.getOwner() + "/" + repository.getName()
+                        + "/commit/" + remote.sha() : remote.htmlUrl();
                 commits.add(PullRequestCommit.create(pullRequest, remote.sha(), authorLogin,
                         remote.commit().message(), remote.commit().author() == null
                                 ? null : remote.commit().author().date(), htmlUrl));
@@ -264,7 +267,7 @@ public class PullRequestService {
 
     private boolean validFileStatus(String status) {
         return status != null && List.of("added", "removed", "modified", "renamed", "copied", "changed")
-                .contains(status.toLowerCase());
+                .contains(status.toLowerCase(Locale.ROOT));
     }
 
     private PullRequestDetailResponse detail(PullRequest pullRequest) {
