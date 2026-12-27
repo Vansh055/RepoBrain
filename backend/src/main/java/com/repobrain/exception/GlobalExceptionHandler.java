@@ -4,6 +4,8 @@ import com.repobrain.analysis.discovery.AnalysisSourceNotFoundException;
 import com.repobrain.analysis.discovery.InvalidAnalysisSourcePathException;
 import com.repobrain.analysis.service.RepositoryAnalysisNotFoundException;
 import com.repobrain.dto.ApiErrorResponse;
+import com.repobrain.exception.DuplicatePullRequestException;
+import com.repobrain.exception.PullRequestNotFoundException;
 import com.repobrain.github.exception.GitHubApiException;
 import com.repobrain.github.exception.GitHubPrivateRepositoryUnsupportedException;
 import com.repobrain.github.exception.GitHubRateLimitException;
@@ -35,6 +37,18 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, exception.getMessage(), request, Map.of());
     }
 
+    @ExceptionHandler(PullRequestNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handlePullRequestNotFound(
+            PullRequestNotFoundException exception, HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, exception.getMessage(), request, Map.of());
+    }
+
+    @ExceptionHandler(DuplicatePullRequestException.class)
+    public ResponseEntity<ApiErrorResponse> handleDuplicatePullRequest(
+            DuplicatePullRequestException exception, HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, exception.getMessage(), request, Map.of());
+    }
+
     @ExceptionHandler({AnalysisSourceNotFoundException.class, RepositoryAnalysisNotFoundException.class})
     public ResponseEntity<ApiErrorResponse> handleAnalysisNotFound(
             RuntimeException exception, HttpServletRequest request) {
@@ -55,7 +69,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiErrorResponse> handleDataConflict(HttpServletRequest request) {
-        return error(HttpStatus.CONFLICT, "Repository data conflicts with an existing record.", request, Map.of());
+        return error(HttpStatus.CONFLICT, "Resource data conflicts with an existing record.", request, Map.of());
     }
 
     @ExceptionHandler(InvalidGitHubRepositoryUrlException.class)

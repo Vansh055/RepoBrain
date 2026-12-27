@@ -3,9 +3,18 @@ package com.repobrain.controller;
 import com.repobrain.analysis.discovery.InvalidAnalysisSourcePathException;
 import com.repobrain.analysis.model.RepositoryAnalysisResult;
 import com.repobrain.analysis.service.RepositoryAnalysisService;
+import com.repobrain.entity.PullRequestState;
+import com.repobrain.exception.PullRequestNotFoundException;
+import com.repobrain.pullrequest.dto.PullRequestDetailResponse;
+import com.repobrain.pullrequest.dto.PullRequestResponse;
+import com.repobrain.pullrequest.dto.RepositoryPullRequestSyncResponse;
+import com.repobrain.pullrequest.service.PullRequestService;
 import com.repobrain.entity.Repository;
 import com.repobrain.entity.RepositoryProvider;
 import com.repobrain.repository.RepositoryJpaRepository;
+import com.repobrain.repository.PullRequestJpaRepository;
+import com.repobrain.repository.PullRequestChangedFileJpaRepository;
+import com.repobrain.repository.PullRequestCommitJpaRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +23,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 
 import java.time.Instant;
 import java.util.List;
@@ -48,6 +59,18 @@ class RepositoryApiIntegrationTest {
 
     @MockitoBean
     private RepositoryAnalysisService analysisService;
+
+    @MockitoBean
+    private PullRequestJpaRepository pullRequestJpaRepository;
+
+    @MockitoBean
+    private PullRequestChangedFileJpaRepository pullRequestChangedFileJpaRepository;
+
+    @MockitoBean
+    private PullRequestCommitJpaRepository pullRequestCommitJpaRepository;
+
+    @MockitoBean
+    private PullRequestService pullRequestService;
 
     @BeforeEach
     void setUp() {
@@ -130,5 +153,58 @@ class RepositoryApiIntegrationTest {
                         .content("{\"sourcePath\":\"../outside\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void applicationExposesPullRequestListingImportAndSynchronizationRoutes() throws Exception {
+        UUID repositoryId = UUID.randomUUID();
+        UUID pullRequestId = UUID.randomUUID();
+        PullRequestResponse pullRequest = pullRequestResponse(pullRequestId, repositoryId);
+        PullRequestDetailResponse detail = new PullRequestDetailResponse(pullRequest, List.of(), List.of());
+        when(pullRequestService.list(eq(repositoryId), eq(PullRequestState.OPEN), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(pullRequest)));
+        when(pullRequestService.importPullRequest(repositoryId, 42)).thenReturn(detail);
+        when(pullRequestService.get(pullRequestId)).thenReturn(detail);
+        when(pullRequestService.synchronize(pullRequestId)).thenReturn(detail);
+        when(pullRequestService.synchronizeRepository(repositoryId))
+                .thenReturn(new RepositoryPullRequestSyncResponse(repositoryId, 1, false));
+
+        mockMvc.perform(get("/api/v1/repositories/{id}/pull-requests?state=OPEN", repositoryId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].number").value(42));
+        mockMvc.perform(post("/api/v1/repositories/{id}/pull-requests/import", repositoryId)
+                        .contentType("application/json").content("{\"number\":42}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pullRequest.number").value(42));
+        mockMvc.perform(post("/api/v1/repositories/{id}/pull-requests/sync", repositoryId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.syncedCount").value(1));
+        mockMvc.perform(get("/api/v1/pull-requests/{id}", pullRequestId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pullRequest.id").value(pullRequestId.toString()));
+        mockMvc.perform(post("/api/v1/pull-requests/{id}/sync", pullRequestId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pullRequest.state").value("OPEN"));
+    }
+
+    @Test
+    void applicationValidatesPullRequestImportAndMapsMissingPullRequestToNotFound() throws Exception {
+        UUID repositoryId = UUID.randomUUID();
+        UUID pullRequestId = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/repositories/{id}/pull-requests/import", repositoryId)
+                        .contentType("application/json").content("{\"number\":0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.number").exists());
+        when(pullRequestService.get(pullRequestId)).thenThrow(new PullRequestNotFoundException(pullRequestId));
+        mockMvc.perform(get("/api/v1/pull-requests/{id}", pullRequestId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    private PullRequestResponse pullRequestResponse(UUID id, UUID repositoryId) {
+        Instant now = Instant.parse("2025-01-02T03:04:05Z");
+        return new PullRequestResponse(id, repositoryId, 9001, 42, PullRequestState.OPEN, false,
+                "Add widget", "Body", "dev-user", "main", "feature", "head-sha", now, now,
+                null, null, false, false, now, now);
     }
 }

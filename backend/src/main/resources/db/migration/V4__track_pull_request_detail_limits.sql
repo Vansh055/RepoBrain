@@ -1,0 +1,3 @@
+ALTER TABLE pull_requests
+    ADD COLUMN files_truncated BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN commits_truncated BOOLEAN NOT NULL DEFAULT FALSE;

@@ -9,6 +9,9 @@ import org.springframework.boot.flyway.autoconfigure.FlywayProperties;
 import org.springframework.core.env.Environment;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.repobrain.repository.RepositoryJpaRepository;
+import com.repobrain.repository.PullRequestJpaRepository;
+import com.repobrain.repository.PullRequestChangedFileJpaRepository;
+import com.repobrain.repository.PullRequestCommitJpaRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -22,6 +25,15 @@ class DatabaseConfigurationTest {
 
     @MockitoBean
     private RepositoryJpaRepository repositoryJpaRepository;
+
+    @MockitoBean
+    private PullRequestJpaRepository pullRequestJpaRepository;
+
+    @MockitoBean
+    private PullRequestChangedFileJpaRepository pullRequestChangedFileJpaRepository;
+
+    @MockitoBean
+    private PullRequestCommitJpaRepository pullRequestCommitJpaRepository;
 
     @Autowired
     private Environment environment;

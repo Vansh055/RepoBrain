@@ -80,6 +80,12 @@ public class PullRequest {
     @Column(name = "merged_at")
     private Instant mergedAt;
 
+    @Column(name = "files_truncated", nullable = false)
+    private boolean filesTruncated;
+
+    @Column(name = "commits_truncated", nullable = false)
+    private boolean commitsTruncated;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -159,6 +165,11 @@ public class PullRequest {
         this.mergedAt = mergedAt;
     }
 
+    public void updateDetailSyncStatus(boolean filesTruncated, boolean commitsTruncated) {
+        this.filesTruncated = filesTruncated;
+        this.commitsTruncated = commitsTruncated;
+    }
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();
@@ -189,6 +200,8 @@ public class PullRequest {
     public Instant getGithubUpdatedAt() { return githubUpdatedAt; }
     public Instant getClosedAt() { return closedAt; }
     public Instant getMergedAt() { return mergedAt; }
+    public boolean isFilesTruncated() { return filesTruncated; }
+    public boolean isCommitsTruncated() { return commitsTruncated; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }
