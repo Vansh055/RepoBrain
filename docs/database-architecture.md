@@ -1,6 +1,6 @@
 # RepoBrain database architecture
 
-**Status:** Phase 1.3.1 design proposal. This document describes the intended PostgreSQL model; it does not add JPA entities, tables, migrations, or extensions.
+**Status:** Phase 2 implementation reference. The repository table and JPA model are implemented; the remaining domain tables are still design-only.
 
 ## Design goals
 
@@ -95,14 +95,15 @@ Use PostgreSQL native `UUID` primary keys and `TIMESTAMPTZ` for instants. Entity
 
 ### `repositories`
 
-Suggested fields are `id`, `provider`, `host`, `external_repository_id`, `owner`, `name`, `full_name`, `default_branch`, `indexing_status`, `created_at`, `updated_at`, and `last_indexed_at`. `provider` and `host` leave room for another Git hosting service or GitHub Enterprise without conflating external ID namespaces. Normalize `host` to lowercase and store the canonical full name for display and lookup.
+Fields are `id`, `provider`, `host`, `external_repository_id`, `owner`, `name`, `full_name`, optional `description`, optional `default_branch`, `repository_url`, `visibility`, `archived`, `created_at`, and `updated_at`. The repository-management module currently supports GitHub.com; provider and host remain explicit so external ID namespaces are clear and a later integration can extend them. Normalize `host` to lowercase and store the canonical full name for display and lookup.
 
 Constraints and indexes:
 
 - `UNIQUE (provider, host, external_repository_id)` prevents duplicate ingestion of the same remote repository, including after a rename.
 - Require non-empty `owner`, `name`, and `full_name`; require a non-empty provider and host.
-- Index `(provider, host, lower(full_name))` for case-insensitive name lookup. Do not use the name as the primary duplicate key because it can change.
-- Candidate `indexing_status` values: `NOT_INDEXED`, `QUEUED`, `INDEXING`, `READY`, `FAILED`.
+- Index `(provider, host, lower(full_name))` for case-insensitive name lookup and `(archived, updated_at DESC)` for active/archive listings. Do not use the name as the primary duplicate key because it can change.
+- Restrict `repository_url` to HTTP(S) URLs and use a string-backed visibility value: `PUBLIC`, `PRIVATE`, or `INTERNAL`.
+- Keep `archived` as a boolean metadata flag. Indexing state belongs with the later indexing workflow, not the initial repository management record.
 
 ### `pull_requests`
 
@@ -158,7 +159,7 @@ Add pgvector only when the embedding model and vector dimension are chosen. Stor
 
 ## Persistence and migration approach
 
-The application uses Spring Data JPA and Flyway. Put versioned SQL migrations under `backend/src/main/resources/db/migration`, the classpath location configured by `spring.flyway.locations`. Name files `V<version>__<description>.sql`, for example `V1__create_repositories.sql` and `V2__create_pull_requests.sql`; use increasing versions and an underscore between the version and description. Add each table, constraint, and index alongside the first entity that needs it. Do not add a no-op migration or placeholder business table before that milestone.
+The application uses Spring Data JPA and Flyway. Versioned SQL migrations live under `backend/src/main/resources/db/migration`, the classpath location configured by `spring.flyway.locations`. `V1__create_repositories.sql` creates the repository table. Name later files `V<version>__<description>.sql`, for example `V2__create_pull_requests.sql`; use increasing versions and an underscore between the version and description. Add each table, constraint, and index alongside the first entity that needs it. Do not add a no-op migration or placeholder business table.
 
 Spring Boot runs Flyway migrations before creating the JPA `EntityManagerFactory`. Keep `spring.jpa.hibernate.ddl-auto=validate`: after Flyway has applied available migrations, Hibernate checks that mapped entities match the resulting schema. Hibernate must not create or update schema objects. Treat applied migration files as immutable; make later schema changes in a new migration. Configure indexes and uniqueness constraints in SQL migrations so their behavior remains visible and reviewable.
 
