@@ -206,7 +206,8 @@ class RepositoryControllerTest {
 
         mockMvc.perform(post("/api/v1/repositories/" + REPOSITORY_ID + "/sync"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.message").value("GitHub repository was not found or is unavailable."));
+                .andExpect(jsonPath("$.message")
+                        .value("GitHub repository or pull request was not found or is unavailable."));
     }
 
     @Test
