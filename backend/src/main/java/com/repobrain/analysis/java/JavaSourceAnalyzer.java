@@ -27,17 +27,17 @@ import java.util.List;
 public class JavaSourceAnalyzer {
 
     private static final String PARSE_FAILURE = "Java source could not be parsed.";
-    private final JavaParser parser;
+    private final ParserConfiguration parserConfiguration;
 
     public JavaSourceAnalyzer() {
         ParserConfiguration configuration = new ParserConfiguration()
                 .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21);
-        this.parser = new JavaParser(configuration);
+        this.parserConfiguration = configuration;
     }
 
     public JavaFileAnalysis analyze(String source) {
         try {
-            ParseResult<CompilationUnit> result = parser.parse(source);
+            ParseResult<CompilationUnit> result = new JavaParser(parserConfiguration).parse(source);
             if (result.getResult().isEmpty() || !result.isSuccessful()) {
                 return failed();
             }

@@ -21,6 +21,32 @@ For a PowerShell session, set `$env:DB_URL` if you need a non-default URL, and s
 
 Run checks with `mvn test` and build the executable jar with `mvn package`.
 
+## Repository analysis
+
+Repository analysis runs synchronously against a local checkout already present inside the configured workspace. GitHub import and synchronization store repository metadata only; they do not clone source code. The analysis engine accepts a repository's internal RepoBrain UUID and a path relative to the workspace root, so it can later support source checkouts from providers other than GitHub.
+
+Set `REPOBRAIN_ANALYSIS_ROOT` to the directory containing local checkouts. It defaults to `./workspaces` relative to the backend process working directory. Absolute request paths, `..` traversal, and paths resolving outside this root are rejected. Source code is read as text only and is never executed. Symlink directories are not followed, and files are checked again before being read.
+
+The current defaults limit an analysis to 5,000 files, directory depth 64, 1 MiB per file, and 50 MiB total source reads. `.git`, dependency/build output, generated, minified, binary, and other non-source content is filtered. Languages are identified by file extension. Java files are parsed with JavaParser using the Java 21 grammar; malformed source and unreadable files produce diagnostics while the rest of the analysis continues. Analysis results include relative file paths, sizes, SHA-256 hashes, language counts, directory counts, and extracted Java declarations. Source contents are not returned or persisted.
+
+Analysis results are held in a bounded in-memory cache (16 results by default). They are lost when the backend restarts and older results are evicted when the cache reaches capacity. This avoids adding database tables before the repository-file and analysis persistence model is designed.
+
+| Method | Path | Description | Success |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/repositories/{repositoryId}/analysis` | Analyze a local checkout associated with a registered repository | `201 Created`, body contains the result and `Location` header |
+| `GET` | `/api/v1/repository-analyses/{analysisId}` | Retrieve a result from the in-memory cache | `200 OK` |
+
+Start an analysis by passing a workspace-relative checkout directory:
+
+```http
+POST /api/v1/repositories/6e68fcd0-07e2-4ca6-a722-89ec23e3b523/analysis
+Content-Type: application/json
+
+{"sourcePath":"acme/widget"}
+```
+
+The API returns an `analysisId` used for retrieval. A missing registered repository or local directory returns `404`; invalid or unsafe paths and request validation errors return `400`. The request is synchronous, so very large repositories can take longer to respond until an asynchronous job model is introduced.
+
 ## Repository management API
 
 The versioned API is available under `/api/v1/repositories`. Repository IDs in the API are internal UUIDs; GitHub's numeric repository ID is supplied separately when registering a repository.
