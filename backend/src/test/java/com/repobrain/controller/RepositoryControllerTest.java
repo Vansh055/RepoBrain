@@ -62,7 +62,7 @@ class RepositoryControllerTest {
                                 {"externalRepositoryId":42,"owner":"acme","name":"widget",
                                  "description":"A sample","defaultBranch":"main",
                                  "repositoryUrl":"https://github.com/acme/widget",
-                                 "visibility":"PRIVATE","archived":false}
+                                 "visibility":"PRIVATE"}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(REPOSITORY_ID.toString()))

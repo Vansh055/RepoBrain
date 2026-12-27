@@ -44,6 +44,16 @@ class RepositoryRequestValidationTest {
     }
 
     @Test
+    void defaultsOmittedArchivedFlagToFalseForRegistration() {
+        CreateRepositoryRequest request = new CreateRepositoryRequest(
+                42L, "acme", "widget", null, null, "https://github.com/acme/widget",
+                RepositoryVisibility.PRIVATE, null);
+
+        assertThat(request.archived()).isFalse();
+        assertThat(validator.validate(request)).isEmpty();
+    }
+
+    @Test
     void doesNotAcceptInternalOrExternalIdInUpdateDto() {
         UpdateRepositoryRequest request = new UpdateRepositoryRequest(
                 "acme", "widget", null, "main", "https://github.com/acme/widget",

@@ -34,5 +34,11 @@ public record CreateRepositoryRequest(
         @NotNull(message = "Visibility is required")
         RepositoryVisibility visibility,
 
-        boolean archived) {
+        Boolean archived) {
+
+    public CreateRepositoryRequest {
+        if (archived == null) {
+            archived = false;
+        }
+    }
 }

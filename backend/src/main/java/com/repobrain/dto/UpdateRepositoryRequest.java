@@ -29,5 +29,6 @@ public record UpdateRepositoryRequest(
         @NotNull(message = "Visibility is required")
         RepositoryVisibility visibility,
 
-        boolean archived) {
+        @NotNull(message = "Archived status is required")
+        Boolean archived) {
 }
