@@ -36,7 +36,7 @@ public class GitHubRepositoryClient {
             return restClient.get()
                     .uri(path, uriVariables)
                     .retrieve()
-                    .onStatus(HttpStatusCode::isError, (request, response) -> {
+                    .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
                         int status = response.getStatusCode().value();
                         if (status == 404) {
                             throw new GitHubRepositoryUnavailableException();
