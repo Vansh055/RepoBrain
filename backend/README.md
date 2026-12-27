@@ -32,6 +32,8 @@ The versioned API is available under `/api/v1/repositories`. Repository IDs in t
 | `GET` | `/api/v1/repositories/{id}` | Retrieve a repository by internal UUID | `200 OK` |
 | `PUT` | `/api/v1/repositories/{id}` | Replace editable repository metadata | `200 OK` |
 | `DELETE` | `/api/v1/repositories/{id}` | Delete a repository | `204 No Content` |
+| `POST` | `/api/v1/repositories/import` | Import a public GitHub repository by URL | `201 Created` with a `Location` header and response body |
+| `POST` | `/api/v1/repositories/{id}/sync` | Refresh metadata from GitHub | `200 OK` |
 
 Registration requires `externalRepositoryId`, `owner`, `name`, `repositoryUrl`, and `visibility`. Optional metadata includes `description`, `defaultBranch`, and `archived` (defaults to `false`). `externalRepositoryId` must be positive, text values are bounded by the schema limits, and repository URLs must use HTTP or HTTPS. Visibility is `PUBLIC`, `PRIVATE`, or `INTERNAL`. Updates accept editable metadata only; provider, host, external ID, internal ID, and timestamps are managed by the server. Listing accepts a zero-based `page` and a `size` from 1 through 100.
 
@@ -51,3 +53,32 @@ Example registration:
 ```
 
 Errors use a consistent JSON shape with `timestamp`, `status`, `error`, `message`, `path`, and `fieldErrors`. Validation and malformed requests return `400`, missing repositories return `404`, duplicate or conflicting repository records return `409`, and unexpected failures return a generic `500` message. Responses do not include SQL, stack traces, credentials, or internal exception details.
+
+## GitHub integration
+
+Repository import supports public repositories hosted at `github.com`. The submitted URL must use HTTPS and identify exactly one owner and repository; credentials, custom ports, query strings, fragments, encoded path segments, and lookalike hosts are rejected. Repository metadata is fetched from the GitHub REST API and stored through the existing repository service. Importing an already registered GitHub repository returns `409`. Synchronization fetches by GitHub's stable numeric repository ID, so it can apply a rename to the stored owner and name.
+
+`GITHUB_TOKEN` is optional. Without it, public repository import and synchronization use GitHub's unauthenticated API allowance. Set it in the current PowerShell session to use a token and receive the authenticated API rate allowance:
+
+```powershell
+$env:GITHUB_TOKEN = '<GitHub token with public repository read access>'
+```
+
+RepoBrain sends the token only to `https://api.github.com` as a bearer token. Keep it in the environment and never commit it. Tokens do not enable private repository import; private and internal repositories are rejected. The client uses a 3 second connection timeout and a 5 second response timeout.
+
+Import a repository:
+
+```http
+POST /api/v1/repositories/import
+Content-Type: application/json
+
+{"repositoryUrl":"https://github.com/acme/widget"}
+```
+
+Synchronize metadata using the internal RepoBrain UUID returned by import:
+
+```http
+POST /api/v1/repositories/6e68fcd0-07e2-4ca6-a722-89ec23e3b523/sync
+```
+
+GitHub errors use the same error response structure. Invalid URLs return `400`, inaccessible or missing remote repositories return `404`, private repositories return `422`, rate limits return `429` with a `Retry-After` header when GitHub provides a retry time, upstream API errors return `502`, and GitHub timeouts or server outages return `503`. Error responses do not include GitHub response bodies or token data.
